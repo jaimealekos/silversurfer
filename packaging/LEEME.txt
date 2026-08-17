@@ -1,0 +1,63 @@
+SilverSurfer
+============
+
+Explorador de fotografia para Windows 11. Un solo .exe de 250 KB, sin instalador
+y sin runtime que descargar.
+
+
+COMO EJECUTARLO
+---------------
+
+1. Descomprime este .zip entero en una carpeta.
+2. Doble clic en "Ejecutar SilverSurfer.cmd".
+
+A partir de ahi ya puedes abrir SilverSurfer.exe directamente.
+
+
+POR QUE UN .CMD Y NO EL .EXE DIRECTAMENTE
+-----------------------------------------
+
+Windows marca todo lo que se descarga de internet. Al abrir un .exe sin firma
+digital sale el aviso azul "Windows protegio su PC" y hay que pulsar en "Mas
+informacion" y luego en "Ejecutar de todas formas".
+
+No es un virus. Es que firmar un programa cuesta unos trescientos euros al ano
+y este no esta firmado. Windows Defender lo analiza y lo da por limpio.
+
+El .cmd quita esa marca -lo mismo que hacer clic derecho en cada fichero,
+Propiedades, Desbloquear- y arranca el programa. Solo hace falta la primera vez.
+
+Si prefieres no fiarte de un .cmd, haz esto a mano y ejecuta el .exe:
+  clic derecho sobre SilverSurfer.exe > Propiedades > marcar "Desbloquear"
+
+
+QUE HAY EN ESTE .ZIP
+--------------------
+
+  SilverSurfer.exe            el programa entero
+  libraw.dll                  revela negativos desde el sensor. OPCIONAL: si lo
+                              borras, esa funcion se desactiva sola y todo lo
+                              demas sigue igual. LibRaw se distribuye bajo
+                              LGPL 2.1 y se usa sin modificar.
+  Ejecutar SilverSurfer.cmd   el lanzador de arriba
+
+
+REQUISITOS
+----------
+
+Windows 10 o 11 de 64 bits. .NET Framework 4.8, que ya viene con el sistema.
+
+Opcional: la extension gratuita "Raw Image Extension" de Microsoft, solo para
+revelar el RAW a resolucion completa en la vista grande.
+
+
+DONDE GUARDA SUS COSAS
+----------------------
+
+  %APPDATA%\SilverSurfer\        ajustes y traza de errores
+  %LOCALAPPDATA%\SilverSurfer\   cache de miniaturas, prescindible
+
+Desinstalar es borrar esta carpeta y esas dos. No toca el registro de Windows.
+
+
+Codigo y documentacion:  https://github.com/jaimealekos/silversurfer

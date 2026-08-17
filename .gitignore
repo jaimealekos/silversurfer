@@ -1,0 +1,10 @@
+# Salida de compilación y paquetes
+build/
+dist/
+
+# Dependencias vendorizadas: no van al repositorio por tamaño.
+# Se recuperan con  tools\fetch-deps.ps1
+tools/roslyn/
+tools/libraw/
+
+*.user

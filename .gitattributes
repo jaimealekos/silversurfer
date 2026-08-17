@@ -1,0 +1,13 @@
+# Normaliza los finales de línea al guardar y evita el aviso de git en cada añadido.
+* text=auto
+
+# Windows exige CRLF en estos: un .cmd con finales de línea de Unix falla al
+# ejecutarse, y no da un error que se entienda.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+*.png binary
+*.ico binary
+*.dll binary
+*.exe binary
