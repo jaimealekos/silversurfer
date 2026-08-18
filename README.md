@@ -28,8 +28,6 @@ directamente.
 
 Requiere Windows 10/11 de 64 bits. El .NET Framework 4.8 ya viene con el sistema.
 
-**No hay versión para macOS**, y no es por falta de ganas: ver [más abajo](#macos).
-
 ---
 
 ## Qué hace
@@ -126,20 +124,6 @@ Para validar el parseador contra fotos de verdad:
 
 Las decisiones de diseño y sus porqués —incluido por qué un RAW no hace falta revelarlo
 para verlo— están en **[DESIGN.md](DESIGN.md)**.
-
----
-
-## macOS
-
-**No la hay, y no es un «todavía no».** SilverSurfer es WinForms sobre .NET Framework 4.8,
-pinta su interfaz a mano y decodifica con WIC, el motor de imagen de Windows. Nada de eso
-existe fuera de Windows: no es cuestión de recompilar, sino de reescribir la interfaz
-entera y sustituir el descodificador.
-
-Lo que **sí** es portable es el corazón del asunto: `src/Formats` —los parseadores de TIFF,
-EXIF, ISO-BMFF y los contenedores RAW, unas 2.000 líneas— es C# puro sin una sola llamada a
-Windows. Un puerto realista sería .NET 8 + [Avalonia](https://avaloniaui.net) reutilizando
-esa capa y cambiando WIC por SkiaSharp. Es trabajo de días, no de un rato.
 
 ---
 
