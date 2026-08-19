@@ -48,6 +48,13 @@ namespace SilverSurfer.Ui
         private int _columns = 1;
         private int _cellWidth, _cellHeight, _leftMargin;
 
+        /// <summary>
+        /// Rutas de un Ctrl+X todavía sin pegar. Se pintan desvaídas, como en el
+        /// Explorador: cortar no mueve nada hasta que se pega, así que sin esa marca
+        /// la orden no tendría ningún efecto visible y parecería que no ha hecho nada.
+        /// </summary>
+        private HashSet<string> _cut;
+
         // interaccion
         private int _hotIndex = -1;
         private int _lastRequestedFirst = -1, _lastRequestedLast = -1;
@@ -222,6 +229,21 @@ namespace SilverSurfer.Ui
 
             _pendingRepaint = true;
             if (!_repaintTimer.Enabled) _repaintTimer.Start();
+        }
+
+        /// <summary>
+        /// Marca —o desmarca, con null— las fotos que esperan a que se peguen en
+        /// otro sitio. No se borra al cambiar de carpeta: al volver a la de origen
+        /// el corte sigue pendiente, y ahí es justamente donde hay que verlo.
+        /// </summary>
+        public void SetCutMarks(ICollection<string> paths)
+        {
+            if (_cut == null && (paths == null || paths.Count == 0)) return;
+
+            _cut = paths != null && paths.Count > 0
+                ? new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase)
+                : null;
+            Invalidate();
         }
 
         public List<MediaItem> SelectedItems()
@@ -409,6 +431,11 @@ namespace SilverSurfer.Ui
             DrawThumbnail(graphics, item, imageArea, selected);
 
             if (item.IsRaw) DrawBadge(graphics, item, imageArea);
+
+            // Un velo del color de la casilla: la foto cortada se ve, pero apagada.
+            if (_cut != null && _cut.Contains(item.FilePath))
+                using (var veil = new SolidBrush(Color.FromArgb(150, Theme.CellBackground)))
+                    graphics.FillRectangle(veil, imageArea);
 
             DrawSelectionMark(graphics, bounds, selected, controlFocused);
 

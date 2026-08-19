@@ -41,6 +41,8 @@ Requiere Windows 10/11 de 64 bits. El .NET Framework 4.8 ya viene con el sistema
   Lightroom y digiKam.
 - **Aplica el revelado de Camera Raw** guardado en el `.xmp` a las miniaturas y la previa.
 - **Gira** y **renombra** sin salir del programa, llevándose el `.xmp` con la foto.
+- **Copia, corta y pega** (`Ctrl+C` · `Ctrl+X` · `Ctrl+V`) con el `.xmp` detrás de su foto.
+  Es el portapapeles del Explorador: lo que cortas aquí lo pegas allí, y al revés.
 - **Envía a Photoshop** —o a lo que configures— uno o varios RAW de una vez.
 
 Lo que **no** hace, a propósito: catalogar, revelar, editar, exportar ni publicar. Ahí es
@@ -63,6 +65,7 @@ se reescriben dos bytes de la etiqueta EXIF de orientación, sin recodificar la 
 | `0` · `1` | ajustar · 100 % | `A V M N` | árbol · previa · metadatos · nombres |
 | `Ctrl` + rueda | tamaño de miniatura | `D` | revelar el RAW desde el sensor |
 | `Retroceso` · `Alt + ←` | subir · atrás | `F5` · `Ctrl + L` · `Ctrl + ,` | releer · ruta · ajustes |
+| `Ctrl + C` · `X` · `V` | copiar · cortar · pegar | | |
 
 ### Etiquetas de color
 

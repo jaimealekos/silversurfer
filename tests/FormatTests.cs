@@ -55,6 +55,7 @@ namespace SilverSurfer.Tests
             TestClassificationShortcuts();
             TestRotation(largeJpeg);
             TestRenaming(smallJpeg);
+            TestFileClipboard(smallJpeg);
             TestDesigns();
 
             for (int i = 0; i < args.Length; i++)
@@ -672,6 +673,64 @@ namespace SilverSurfer.Tests
                 Check("Renombrar · carpeta", folderRenamed && Directory.Exists(newFolder), folderError);
                 Check("Renombrar · el contenido de la carpeta sigue ahí",
                       File.Exists(Path.Combine(newFolder, "a.jpg")));
+            }
+            finally
+            {
+                try { Directory.Delete(folder, true); } catch (Exception) { }
+            }
+        }
+
+        /// <summary>
+        /// Portapapeles de archivos: lo que se copia y cómo se le da al shell.
+        ///
+        /// Las dos cosas que pueden salir mal en silencio. Una, que el sidecar se
+        /// quede atrás: se copian cuatro RAW a otro disco y las estrellas, las
+        /// etiquetas y el revelado no viajan con ellos. La otra, la lista de rutas
+        /// que espera <c>SHFileOperation</c>, que va separada por ceros y rematada
+        /// por otro: si falta el remate, el shell sigue leyendo memoria que no es
+        /// suya y copia de más o falla sin explicación.
+        /// </summary>
+        private static void TestFileClipboard(byte[] jpeg)
+        {
+            // --- la lista de rutas del shell ---
+            string packed = ShellFileOperations.PackPaths(new[] { @"C:\a.arw", @"C:\b.arw" });
+            Check("Portapapeles · las rutas van separadas por un cero",
+                  packed == "C:\\a.arw\0C:\\b.arw\0\0", packed.Replace("\0", "<0>"));
+
+            Check("Portapapeles · una sola ruta también acaba en doble cero",
+                  ShellFileOperations.PackPaths(new[] { @"C:\a.arw" }) == "C:\\a.arw\0\0");
+
+            Check("Portapapeles · las rutas vacías no cuentan",
+                  ShellFileOperations.PackPaths(new[] { @"C:\a.arw", "", null }) == "C:\\a.arw\0\0");
+
+            // --- el sidecar viaja con la foto ---
+            string folder = Path.Combine(Path.GetTempPath(), "silversurfer-clipboard-test");
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                string raw = Path.Combine(folder, "DSC00042.ARW");     // sidecar a la de Adobe
+                string photo = Path.Combine(folder, "IMG_1.jpg");      // sidecar de extensión añadida
+                string bare = Path.Combine(folder, "IMG_2.jpg");       // sin sidecar
+
+                foreach (string file in new[] { raw, photo, bare }) File.WriteAllBytes(file, jpeg);
+                File.WriteAllText(Path.ChangeExtension(raw, ".xmp"), SampleSidecar(), new UTF8Encoding(false));
+                File.WriteAllText(photo + ".xmp", SampleSidecar(), new UTF8Encoding(false));
+
+                List<string> all = Ui.FileClipboard.WithSidecars(new[] { raw, photo, bare });
+
+                Check("Portapapeles · van las tres fotos y los dos sidecars", all.Count == 5,
+                      all.Count.ToString());
+                Check("Portapapeles · el sidecar del negativo va detrás de él",
+                      all.IndexOf(Path.ChangeExtension(raw, ".xmp")) == all.IndexOf(raw) + 1);
+                Check("Portapapeles · el sidecar del JPEG también",
+                      all.IndexOf(photo + ".xmp") == all.IndexOf(photo) + 1);
+                Check("Portapapeles · la foto sin sidecar va sola",
+                      all.Contains(bare) && !all.Contains(bare + ".xmp"));
+
+                Check("Portapapeles · una foto repetida no se copia dos veces",
+                      Ui.FileClipboard.WithSidecars(new[] { raw, raw }).Count == 2);
             }
             finally
             {

@@ -27,8 +27,10 @@ Catalogar, colecciones, palabras clave, revelado, edición, exportación, sincro
 publicación, salida a PDF, procesos por lotes, base de datos. **Nada de eso.** Ahí es
 donde Bridge se ha vuelto un elefante.
 
-Tampoco se hace ninguna operación destructiva: SilverSurfer no borra, no mueve, no renombra,
-no escribe jamás dentro de los ficheros del usuario. Es de solo lectura sobre las fotos.
+Dentro de las fotos **no se escribe jamás**, con la única excepción de girar un JPEG o un
+TIFF: dos bytes de la etiqueta EXIF de orientación, sin recodificar la imagen. Sobre el
+archivo entero sí se hace lo que el usuario ordene —renombrar, copiar, mover—, porque un
+explorador que no pudiera no sería un explorador. Nada de eso ocurre solo.
 
 ---
 
@@ -551,6 +553,51 @@ imagen a la resolución que haga falta.
 
 ---
 
+## 8 quater. Copiar, cortar y pegar
+
+Un explorador en el que no se pueda mover un archivo no es un explorador. La decisión
+aquí fue **cuánto escribir**, y la respuesta es: casi nada.
+
+### El portapapeles son dos formatos, no uno
+
+`CF_HDROP` lleva la lista de rutas. Un segundo formato con nombre, **`Preferred
+DropEffect`**, lleva un número: 1 copiar, 2 mover. Sin él, todo lo que salga de aquí se
+pega en el Explorador como copia, porque las rutas por sí solas no distinguen `Ctrl+C`
+de `Ctrl+X`. Poniendo los dos, el intercambio funciona en los dos sentidos y con
+cualquier programa: se corta aquí y se pega en el Explorador, o se copia en el
+Explorador y se pega aquí.
+
+Se pide copia **persistente** del portapapeles, para que lo copiado siga estando después
+de cerrar SilverSurfer.
+
+### El trabajo lo hace el shell
+
+`SHFileOperation` en vez de `File.Copy`. No es por ahorrar cuatro líneas: es que el
+shell trae hechas la barra de progreso con su botón de cancelar, el «ya existe:
+¿reemplazar, omitir o conservar los dos?», el recorrido recursivo de las subcarpetas, la
+elevación cuando el destino pide permisos de administrador y el deshacer que responde al
+`Ctrl+Z` del Explorador. Reimplementar eso son varios cientos de líneas de diálogos
+propios, peor resueltos y traducidos a mano; y el usuario ya conoce los del sistema.
+
+La llamada bloquea al hilo de interfaz, pero no congela nada: el shell levanta su ventana
+de progreso y bombea mensajes mientras copia. Es lo que hace el Explorador.
+
+### Las dos decisiones que quedan de este lado
+
+1. **El sidecar viaja con la foto**, la misma regla que al renombrar (§ 8 bis). Copiar
+   cuatro negativos a otro disco y descubrir semanas después que las estrellas, las
+   etiquetas y el revelado se quedaron en el de origen no tiene arreglo.
+2. **Pegar en la carpeta de la que se copió es duplicar.** Ahí «ya existe» no es un
+   conflicto que consultar sino justo lo que se ha pedido, así que se activa
+   `FOF_RENAMEONCOLLISION` y el shell numera las copias él solo. Fuera de ese caso se
+   deja preguntar, que es lo prudente.
+
+Cortar no mueve nada hasta que se pega, así que las fotos cortadas se pintan **desvaídas**
+en la rejilla: sin esa marca la orden no tendría ningún efecto visible y parecería que no
+ha hecho nada.
+
+---
+
 ## 9. Configuración
 
 `%APPDATA%\SilverSurfer\settings.ini` — texto plano, legible, editable a mano.
@@ -630,6 +677,7 @@ SilverSurfer/
     │   ├── ExternalEditor.cs     descriptor de aplicación externa
     │   ├── EditorDiscovery.cs    detección de Photoshop y App Paths
     │   ├── EditorLauncher.cs     lanzamiento troceado por longitud de línea
+    │   ├── ShellFileOperations.cs copiar y mover delegados en el shell
     │   ├── LruCache.cs           LRU genérico acotado por peso
     │   ├── WorkQueue.cs          pool LIFO con generaciones
     │   └── Log.cs                traza de errores a fichero
@@ -655,6 +703,7 @@ SilverSurfer/
     │   └── Selection.cs          selección con ancla y foco
     └── Ui/
         ├── Native.cs             P/Invoke: modo oscuro, iconos del shell, PPP
+        ├── FileClipboard.cs      portapapeles de archivos, el del Explorador
         ├── Theme.cs              colores, métricas, fuentes, escalado
         ├── DarkRenderer.cs       tema oscuro para ToolStrip y menús
         ├── AppIcon.cs            dibujo del icono (única definición)

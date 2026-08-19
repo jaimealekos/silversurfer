@@ -66,6 +66,16 @@ namespace SilverSurfer.Ui
         /// <summary>Ancho con el que se pintó la vista previa; base para arrastrar el divisor.</summary>
         private int _sidePanelWidth;
 
+        /// <summary>Rutas que hay que dejar seleccionadas cuando termine el listado en curso.</summary>
+        private List<string> _selectAfterScan;
+
+        /// <summary>
+        /// Aviso que hay que dejar en la barra de estado cuando termine ese listado.
+        /// Anunciar lo que se acaba de pegar antes de releer la carpeta no serviría de
+        /// nada: el recuento de elementos lo borraría medio segundo después.
+        /// </summary>
+        private string _statusAfterScan;
+
         private int _historyIndex = -1;
         private int _scanToken;
         private bool _fullPreview;
@@ -266,21 +276,42 @@ namespace SilverSurfer.Ui
             var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), ShowImageMargin = true };
             menu.Opening += (s, e) =>
             {
-                menu.Items.Clear();
-                BuildSendToMenu(menu.Items);
-                menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add(BuildRatingMenu());
-                menu.Items.Add(BuildLabelMenu());
-                menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Cambiar nombre        F2", null, (a, b) => _grid.BeginRename());
-                menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Abrir con la aplicación predeterminada", null, (a, b) => OnOpenWithDefault());
-                menu.Items.Add("Mostrar en el Explorador", null, (a, b) => OnRevealInExplorer());
-                menu.Items.Add("Copiar ruta", null, (a, b) => OnCopyPath());
-                menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Seleccionar todo", null, (a, b) => _grid.SelectAll());
+                // Sin carpeta abierta no hay nada que ofrecer. Con carpeta y sin nada
+                // seleccionado sí lo hay, y es lo más necesario de todo: pegar. Antes
+                // el menú se cancelaba, y en una carpeta vacía —que es justo donde se
+                // pega— no había forma de llegar a la orden.
+                if (string.IsNullOrEmpty(_currentFolder)) { e.Cancel = true; return; }
 
-                if (_grid.SelectedItems().Count == 0) e.Cancel = true;
+                bool anySelected = _grid.SelectedItems().Count > 0;
+                menu.Items.Clear();
+
+                if (anySelected)
+                {
+                    BuildSendToMenu(menu.Items);
+                    menu.Items.Add(new ToolStripSeparator());
+                    menu.Items.Add(BuildRatingMenu());
+                    menu.Items.Add(BuildLabelMenu());
+                    menu.Items.Add(new ToolStripSeparator());
+                }
+
+                menu.Items.Add(Command("Copiar", "Ctrl+C", () => CopyToClipboard(cut: false), anySelected));
+                menu.Items.Add(Command("Cortar", "Ctrl+X", () => CopyToClipboard(cut: true), anySelected));
+                menu.Items.Add(Command("Pegar", "Ctrl+V", () => PasteInto(_currentFolder), FileClipboard.HasFiles));
+
+                if (anySelected)
+                {
+                    menu.Items.Add(new ToolStripSeparator());
+                    menu.Items.Add(Command("Cambiar nombre", "F2", () => _grid.BeginRename()));
+                    menu.Items.Add(new ToolStripSeparator());
+                    menu.Items.Add("Abrir con la aplicación predeterminada", null, (a, b) => OnOpenWithDefault());
+                    menu.Items.Add("Mostrar en el Explorador", null, (a, b) => OnRevealInExplorer());
+                    menu.Items.Add("Copiar ruta", null, (a, b) => OnCopyPath());
+                }
+
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add(Command("Seleccionar todo", "Ctrl+A",
+                                       () => { _grid.SelectAll(); _grid.Invalidate(); },
+                                       _grid.Folder.Count > 0));
             };
             _grid.ContextMenuStrip = menu;
 
@@ -295,9 +326,18 @@ namespace SilverSurfer.Ui
                 if (node == null) { e.Cancel = true; return; }
                 _tree.SelectedNode = node;
 
-                folderMenu.Items.Add("Cambiar nombre        F2", null, (a, b) => _tree.BeginRenameFolder());
+                string folder = node.Tag as string;
+
+                folderMenu.Items.Add(Command("Cambiar nombre", "F2", () => _tree.BeginRenameFolder()));
                 folderMenu.Items.Add("Mostrar en el Explorador", null,
-                    (a, b) => EditorLauncher.RevealInExplorer(node.Tag as string));
+                    (a, b) => EditorLauncher.RevealInExplorer(folder));
+                folderMenu.Items.Add(new ToolStripSeparator());
+                folderMenu.Items.Add(Command("Copiar", "Ctrl+C",
+                                             () => CopyFolderToClipboard(folder, cut: false), folder != null));
+                folderMenu.Items.Add(Command("Cortar", "Ctrl+X",
+                                             () => CopyFolderToClipboard(folder, cut: true), folder != null));
+                folderMenu.Items.Add(Command("Pegar", "Ctrl+V",
+                                             () => PasteInto(folder), folder != null && FileClipboard.HasFiles));
                 folderMenu.Items.Add(new ToolStripSeparator());
                 folderMenu.Items.Add("Actualizar", null, (a, b) => _tree.RefreshSelected());
             };
@@ -523,7 +563,15 @@ namespace SilverSurfer.Ui
             _grid.SetFolder(model);
             UpdateStatus();
 
-            if (model.Count > 0)
+            // Tras pegar se deja seleccionado lo que acaba de llegar: es lo que se va a
+            // calificar o mandar a revelar acto seguido. Se consume aunque la carpeta
+            // salga vacía, para que no se aplique a la siguiente que se abra.
+            List<string> pasted = _selectAfterScan;
+            _selectAfterScan = null;
+
+            bool reselected = pasted != null && model.Count > 0 && SelectPaths(model, pasted);
+
+            if (model.Count > 0 && !reselected)
             {
                 // Al reiniciar para cambiar de modo se vuelve a la foto en la que se
                 // estaba, no al principio de la carpeta. Vale una sola vez: a partir
@@ -540,6 +588,36 @@ namespace SilverSurfer.Ui
                 if (index > 0) _grid.EnsureVisible(index);
                 _grid.Focus();
             }
+
+            // El último, porque cualquier cambio de selección reescribe la barra de
+            // estado con el recuento de la carpeta.
+            if (_statusAfterScan != null)
+            {
+                ShowStatus(_statusAfterScan);
+                _statusAfterScan = null;
+            }
+        }
+
+        /// <summary>
+        /// Deja seleccionadas esas rutas. Devuelve false si no hay ninguna en la
+        /// carpeta —al pegar, el shell pudo renombrar por conflicto, o el usuario
+        /// pudo omitir— y entonces se selecciona como siempre.
+        /// </summary>
+        private bool SelectPaths(FolderModel model, List<string> paths)
+        {
+            var indices = new List<int>(paths.Count);
+            foreach (string path in paths)
+            {
+                int index = model.IndexOf(path);
+                if (index >= 0) indices.Add(index);
+            }
+            if (indices.Count == 0) return false;
+
+            indices.Sort();
+            _grid.Selection.Replace(indices, indices[0], indices[0]);
+            _grid.EnsureVisible(indices[0]);
+            _grid.Focus();
+            return true;
         }
 
         /// <summary>
@@ -963,6 +1041,18 @@ namespace SilverSurfer.Ui
             return bitmap;
         }
 
+        /// <summary>Orden de menú con su atajo a la derecha, como en el Explorador.</summary>
+        private static ToolStripMenuItem Command(string text, string shortcut, Action action, bool enabled = true)
+        {
+            var item = new ToolStripMenuItem(text)
+            {
+                ShortcutKeyDisplayString = shortcut,
+                Enabled = enabled
+            };
+            item.Click += (s, e) => action();
+            return item;
+        }
+
         private static void AddToggle(ToolStripItemCollection items, string label, string shortcut,
                                       bool state, Action apply)
         {
@@ -1290,6 +1380,232 @@ namespace SilverSurfer.Ui
             catch (Exception ex) { Log.Error("MainForm.OnCopyPath", ex); }
         }
 
+        // ================================================================ portapapeles
+
+        /// <summary>
+        /// Copia o corta al portapapeles lo que esté en primer plano: las fotos
+        /// seleccionadas, o la carpeta del árbol si es él quien tiene el foco.
+        ///
+        /// Va en el formato del Explorador, así que lo copiado aquí se pega allí
+        /// —y en cualquier otro programa— sin más.
+        /// </summary>
+        private void CopyToClipboard(bool cut)
+        {
+            if (_tree.Focused)
+            {
+                CopyFolderToClipboard(_tree.SelectedFolder, cut);
+                return;
+            }
+
+            List<MediaItem> selected = _grid.SelectedItems();
+            if (selected.Count == 0) return;
+
+            var paths = new List<string>(selected.Count);
+            foreach (MediaItem item in selected) paths.Add(item.FilePath);
+
+            List<string> all = FileClipboard.WithSidecars(paths);
+            if (!FileClipboard.Put(all, cut))
+            {
+                ShowStatus("Otro programa tiene ocupado el portapapeles");
+                return;
+            }
+
+            // La marca desvaída es lo único que se ve de un corte hasta que se pega.
+            _grid.SetCutMarks(cut ? paths : null);
+
+            bool one = selected.Count == 1;
+            string subject = one ? "1 foto" : $"{selected.Count} fotos";
+            string message = cut
+                ? $"{subject} {(one ? "cortada: se mueve al pegarla" : "cortadas: se mueven al pegarlas")}"
+                : $"{subject} {(one ? "copiada" : "copiadas")} al portapapeles";
+
+            int sidecars = all.Count - paths.Count;
+            if (sidecars > 0) message += sidecars == 1 ? " (con su .xmp)" : " (con sus .xmp)";
+
+            ShowStatus(message);
+        }
+
+        /// <summary>Copia o corta una carpeta entera, desde el árbol.</summary>
+        private void CopyFolderToClipboard(string folder, bool cut)
+        {
+            if (string.IsNullOrEmpty(folder)) return;
+
+            if (!FileClipboard.Put(new List<string> { folder }, cut))
+            {
+                ShowStatus("Otro programa tiene ocupado el portapapeles");
+                return;
+            }
+
+            _grid.SetCutMarks(null);
+            ShowStatus($"Carpeta «{FolderLabel(folder)}» {(cut ? "cortada" : "copiada")}");
+        }
+
+        /// <summary>
+        /// Pega en esa carpeta lo que haya en el portapapeles.
+        ///
+        /// El trabajo lo hace el shell —progreso, conflictos de nombre, permisos,
+        /// deshacer—, así que aquí sólo quedan dos decisiones: qué archivos de la
+        /// lista siguen existiendo, y qué significa pegar en la carpeta de la que
+        /// salieron.
+        /// </summary>
+        private void PasteInto(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+            {
+                ShowStatus("No hay ninguna carpeta donde pegar");
+                return;
+            }
+
+            if (!FileClipboard.TryGetFiles(out List<string> sources, out bool move))
+            {
+                ShowStatus("En el portapapeles no hay archivos");
+                return;
+            }
+
+            // El portapapeles puede llevar puesto media hora: lo que ya no existe se
+            // descarta sin ruido, en vez de hacer fallar el pegado entero.
+            var live = new List<string>(sources.Count);
+            foreach (string source in sources)
+                if (File.Exists(source) || Directory.Exists(source)) live.Add(source);
+
+            if (live.Count == 0)
+            {
+                ShowStatus("Los archivos del portapapeles ya no están donde estaban");
+                return;
+            }
+
+            bool duplicating = false;
+            if (move)
+            {
+                // Mover algo a la carpeta en la que ya está no es nada.
+                live.RemoveAll(path => IsInside(path, folder));
+                if (live.Count == 0)
+                {
+                    ShowStatus("Ya están en esta carpeta");
+                    _grid.SetCutMarks(null);
+                    FileClipboard.Clear();
+                    return;
+                }
+            }
+            else
+            {
+                // Copiar en la misma carpeta es duplicar, y entonces «ya existe» no es
+                // un conflicto que consultar: es lo que se ha pedido.
+                foreach (string path in live)
+                    if (IsInside(path, folder)) { duplicating = true; break; }
+            }
+
+            string error;
+            ShellFileOperations.Result result = move
+                ? ShellFileOperations.MoveInto(Handle, live, folder, out error)
+                : ShellFileOperations.CopyInto(Handle, live, folder, duplicating, out error);
+
+            if (result == ShellFileOperations.Result.Failed)
+            {
+                // No se sale sin releer: un fallo a mitad de una tanda deja hechos los
+                // primeros archivos, y la vista tiene que reflejarlo.
+                MessageBox.Show(this, error, move ? "No se ha podido mover" : "No se ha podido copiar",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else
+            {
+                if (move)
+                {
+                    // Lo cortado ya no está en el origen: sobran el portapapeles y la marca.
+                    FileClipboard.Clear();
+                    _grid.SetCutMarks(null);
+                }
+
+                // Cancelar a media copia deja hecho lo que ya estuviera hecho, así que la
+                // carpeta se relee igual. El aviso espera a que termine esa relectura.
+                _statusAfterScan = result == ShellFileOperations.Result.Cancelled
+                    ? "Cancelado"
+                    : PasteMessage(CountWithoutSidecars(live), move, folder);
+
+                // Dejar seleccionado lo recién llegado sólo tiene sentido si ha caído en
+                // la carpeta que está a la vista.
+                if (string.Equals(folder, _currentFolder, StringComparison.OrdinalIgnoreCase))
+                    _selectAfterScan = TargetPaths(live, folder);
+            }
+
+            // Se relee siempre la carpeta a la vista aunque el destino fuese otra: si
+            // ha sido un corte, la de origen también ha cambiado. Y si la carpeta en la
+            // que estábamos era justo la que se acaba de mover, se sigue al destino en
+            // vez de quedarse mirando una ruta que ya no existe.
+            _tree.RefreshSelected();
+            Navigate(!string.IsNullOrEmpty(_currentFolder) && Directory.Exists(_currentFolder)
+                ? _currentFolder
+                : folder, addToHistory: false);
+        }
+
+        private static string PasteMessage(int count, bool move, string folder)
+        {
+            string subject = count == 1 ? "1 archivo" : count + " archivos";
+            string verb = move
+                ? count == 1 ? "movido" : "movidos"
+                : count == 1 ? "copiado" : "copiados";
+
+            return $"{subject} {verb} en {FolderLabel(folder)}";
+        }
+
+        /// <summary>¿Está esto directamente dentro de esa carpeta?</summary>
+        private static bool IsInside(string path, string folder)
+        {
+            try
+            {
+                string parent = Path.GetDirectoryName(path.TrimEnd(Path.DirectorySeparatorChar));
+                return parent != null && string.Equals(
+                    parent.TrimEnd(Path.DirectorySeparatorChar),
+                    folder.TrimEnd(Path.DirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Dónde va a quedar cada cosa, para reseleccionarla después de pegar.</summary>
+        private static List<string> TargetPaths(IList<string> sources, string folder)
+        {
+            var targets = new List<string>(sources.Count);
+            foreach (string source in sources)
+            {
+                if (IsSidecar(source)) continue;
+                try { targets.Add(Path.Combine(folder, Path.GetFileName(source.TrimEnd(Path.DirectorySeparatorChar)))); }
+                catch (ArgumentException) { }
+            }
+            return targets;
+        }
+
+        /// <summary>
+        /// Cuenta sin los sidecars: anunciar «ocho archivos» cuando se han pegado
+        /// cuatro fotos y sus cuatro <c>.xmp</c> confunde más de lo que informa.
+        /// </summary>
+        private static int CountWithoutSidecars(IList<string> paths)
+        {
+            int count = 0;
+            foreach (string path in paths)
+                if (!IsSidecar(path)) count++;
+            return count;
+        }
+
+        private static bool IsSidecar(string path)
+            => path.EndsWith(".xmp", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Nombre de la carpeta para los mensajes; en la raíz, la unidad.</summary>
+        private static string FolderLabel(string folder)
+        {
+            string name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar));
+            return string.IsNullOrEmpty(name) ? folder : name;
+        }
+
+        private void ShowStatus(string text)
+        {
+            _status.LeftText = text;
+            _status.Invalidate();
+        }
+
         private void OnSettings()
         {
             using (var dialog = new SettingsDialog(_settings, _store))
@@ -1387,6 +1703,23 @@ namespace SilverSurfer.Ui
                     OnSettings();
                     return true;
 
+                // Portapapeles. Si hay un nombre a medio escribir el atajo es del
+                // cuadro de texto, no de los archivos: se deja pasar.
+                case Keys.Control | Keys.C:
+                    if (IsEditingText) break;
+                    CopyToClipboard(cut: false);
+                    return true;
+
+                case Keys.Control | Keys.X:
+                    if (IsEditingText) break;
+                    CopyToClipboard(cut: true);
+                    return true;
+
+                case Keys.Control | Keys.V:
+                    if (IsEditingText) break;
+                    PasteInto(_currentFolder);
+                    return true;
+
                 case Keys.Control | Keys.Enter:
                 {
                     ExternalEditor editor = _settings.DefaultEditor;
@@ -1435,6 +1768,13 @@ namespace SilverSurfer.Ui
 
         /// <summary>Hay un campo de texto con el foco, así que las teclas son suyas.</summary>
         private bool IsTypingText => _pathBox.Focused || ActiveControl is TextBoxBase;
+
+        /// <summary>
+        /// Como <see cref="IsTypingText"/> pero contando también los dos editores de
+        /// nombre: el de la rejilla y el del árbol, que es del propio TreeView y no
+        /// aparece como control con el foco.
+        /// </summary>
+        private bool IsEditingText => IsTypingText || _grid.IsRenaming || _tree.LabelEdit;
 
         /// <summary>
         /// Reconoce un dígito con los modificadores exactos indicados, tanto de la
